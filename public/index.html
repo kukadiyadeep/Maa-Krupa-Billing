@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maa Krupa Creation - Billing</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form id="loginForm" class="login-card" autocomplete="on">
+    <div class="brand-big">MAA KRUPA CREATION</div>
+    <div class="sub">GST Billing &amp; Business Management</div>
+    <label class="f"><span>Username</span><input name="username" autocomplete="username" required autofocus></label>
+    <label class="f"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>
+    <div id="loginErr" class="err"></div>
+    <button class="btn primary block" type="submit">Login</button>
+  </form>
+</div>
+<div id="app" class="app hidden">
+  <aside id="side" class="side">
+    <div class="side-brand"><div id="brandName">MAA KRUPA</div><small>CREATION &middot; Billing</small></div>
+    <nav id="nav"></nav>
+    <div class="side-foot"><div id="whoami"></div><button class="link" data-act="logout">Logout</button></div>
+  </aside>
+  <div class="main">
+    <header class="top">
+      <button class="burger" data-act="menu" aria-label="Menu">&#9776;</button>
+      <div id="pageTitle" class="ptitle"></div>
+      <div class="top-r"><span id="todayLbl"></span></div>
+    </header>
+    <div id="warn"></div>
+    <main id="view"></main>
+  </div>
+</div>
+<div id="modals"></div>
+<div id="toasts"></div>
+<script src="vendor/chart.umd.js"></script>
+<script src="core.js"></script>
+<script src="pages-a.js"></script>
+<script src="pages-b.js"></script>
+<script src="pages-c.js"></script>
+<script>boot();</script>
+</body>
+</html>
