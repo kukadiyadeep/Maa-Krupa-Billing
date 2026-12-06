@@ -30,10 +30,13 @@ function ensureDb() {
 
   initPromise = (async () => {
     const initSqlJs = require('sql.js');
-    const wasmPath = require.resolve('sql.js/dist/sql-wasm.wasm');
-    const SQL = await initSqlJs({
-      locateFile: file => file.endsWith('.wasm') ? wasmPath : file
-    });
+    let wasmPath;
+    try { wasmPath = require.resolve('sql.js/dist/sql-wasm.wasm'); } catch (e) {}
+    const opts = {};
+    if (wasmPath && fs.existsSync(wasmPath)) {
+      opts.locateFile = file => file.endsWith('.wasm') ? wasmPath : file;
+    }
+    const SQL = await initSqlJs(opts);
     let fileBuffer = null;
     if (fs.existsSync(DB_PATH)) {
       try { fileBuffer = fs.readFileSync(DB_PATH); } catch (e) {}
