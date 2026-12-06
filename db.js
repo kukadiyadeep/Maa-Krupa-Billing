@@ -14,7 +14,8 @@ let sqlJsDb = null;
 // On Vercel, use sql.js to avoid native C++ crashes on OverlayFS
 if (!isVercel) {
   try {
-    const { DatabaseSync } = require('node:sqlite');
+    const req = eval('require');
+    const { DatabaseSync } = req('node:sqlite');
     rawDb = new DatabaseSync(DB_PATH);
     rawDb.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   } catch (e) {
