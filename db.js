@@ -1,23 +1,125 @@
-let DatabaseSync;
-try {
-  DatabaseSync = require('node:sqlite').DatabaseSync;
-} catch (err) {
-  throw new Error('node:sqlite requires Node.js v22.5.0+. Set "engines": { "node": "22.x" } in package.json and ensure Node.js 22 is selected in Vercel settings.');
-}
 const path = require('path');
 const fs = require('fs');
 const { hashPassword } = require('./util');
 
 const isVercel = !!process.env.VERCEL;
-const DATA_DIR = isVercel ? '/tmp/data' : path.join(__dirname, 'data');
+const DATA_DIR = isVercel ? '/tmp' : path.join(__dirname, 'data');
 try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) {}
 const DB_PATH = path.join(DATA_DIR, 'billing.db');
-const db = new DatabaseSync(DB_PATH);
-try {
-  db.exec(isVercel ? 'PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;' : 'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
-} catch (e) {}
 
-db.exec(`
+let rawDb = null;
+let isSqlJs = false;
+let sqlJsDb = null;
+
+// On Vercel, use sql.js to avoid native C++ crashes on OverlayFS
+if (!isVercel) {
+  try {
+    const { DatabaseSync } = require('node:sqlite');
+    rawDb = new DatabaseSync(DB_PATH);
+    rawDb.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+  } catch (e) {
+    rawDb = null;
+  }
+}
+
+let initPromise = null;
+
+function ensureDb() {
+  if (rawDb || sqlJsDb) return Promise.resolve();
+  if (initPromise) return initPromise;
+
+  initPromise = (async () => {
+    const initSqlJs = require('sql.js');
+    const SQL = await initSqlJs();
+    let fileBuffer = null;
+    if (fs.existsSync(DB_PATH)) {
+      try { fileBuffer = fs.readFileSync(DB_PATH); } catch (e) {}
+    }
+    sqlJsDb = fileBuffer ? new SQL.Database(fileBuffer) : new SQL.Database();
+    sqlJsDb.exec('PRAGMA foreign_keys=ON;');
+    isSqlJs = true;
+    initTables();
+  })();
+
+  return initPromise;
+}
+
+function saveSqlJs() {
+  if (isSqlJs && sqlJsDb) {
+    try {
+      const data = sqlJsDb.export();
+      fs.writeFileSync(DB_PATH, Buffer.from(data));
+    } catch (e) {
+      console.error('Error writing DB to disk:', e);
+    }
+  }
+}
+
+const db = {
+  exec(sql) {
+    if (rawDb) return rawDb.exec(sql);
+    if (!sqlJsDb) throw new Error('DB not ready');
+    sqlJsDb.exec(sql);
+    if (/\b(INSERT|UPDATE|DELETE|CREATE|DROP|ALTER)\b/i.test(sql)) {
+      saveSqlJs();
+    }
+  },
+  prepare(sql) {
+    if (rawDb) return rawDb.prepare(sql);
+    if (!sqlJsDb) throw new Error('DB not ready');
+    return {
+      all(...params) {
+        const p = params.flat().map(v => (v === undefined || v === '' ? null : v));
+        const stmt = sqlJsDb.prepare(sql);
+        if (p.length) stmt.bind(p);
+        const rows = [];
+        while (stmt.step()) rows.push(stmt.getAsObject());
+        stmt.free();
+        return rows;
+      },
+      get(...params) {
+        const p = params.flat().map(v => (v === undefined || v === '' ? null : v));
+        const stmt = sqlJsDb.prepare(sql);
+        if (p.length) stmt.bind(p);
+        let row;
+        if (stmt.step()) row = stmt.getAsObject();
+        stmt.free();
+        return row;
+      },
+      run(...params) {
+        const p = params.flat().map(v => (v === undefined || v === '' ? null : v));
+        sqlJsDb.run(sql, p);
+        const lastId = sqlJsDb.exec('SELECT last_insert_rowid() AS id')[0]?.values[0]?.[0] || 0;
+        const changes = sqlJsDb.exec('SELECT changes() AS c')[0]?.values[0]?.[0] || 0;
+        saveSqlJs();
+        return { lastInsertRowid: lastId, changes };
+      }
+    };
+  }
+};
+
+const DEFAULT_SETTINGS = {
+  company_name: 'MAA KRUPA CREATION', gstin: '24EPIPK0299J2ZJ', pan: 'EPIPK0299J',
+  address: 'Surat, Gujarat, India', city: 'Surat', state: 'Gujarat', state_code: '24', pin: '',
+  phone: '', email: '', tagline: 'Textile Manufacturer & Exporter',
+  invoice_address: '', invoice_phone: '', invoice_email: '',
+  challan_address: '', challan_phone: '', challan_email: '',
+  receipt_address: '', receipt_phone: '', receipt_email: '',
+  bank_name: '', bank_account: '', bank_ifsc: '', bank_branch: '', bank_holder: '',
+  invoice_prefix: 'MK', challan_prefix: 'MC', receipt_prefix: 'RC', credit_note_prefix: 'CN', debit_note_prefix: 'DN',
+  fy_start_month: '4', default_terms_days: '30',
+  gst_rates: '0,0.25,3,5,12,18,28', default_gst: '5',
+  units: 'Meters,Pieces,Kg,Taka,Set,Nos,Bags',
+  invoice_accent: '#0B1F4B', challan_accent: '#0B1F4B', show_bank_on_invoice: '1',
+  invoice_title: 'TAX INVOICE', challan_title: 'MILL SEND CHALLAN', challan_columns: '3',
+  invoice_copies: 'Original for Recipient,Duplicate for Supplier,Triplicate for Transporter',
+  invoice_terms: '1. Goods once sold will not be taken back or exchanged.\n2. Interest @18% p.a. will be charged on overdue payments.\n3. Subject to Surat jurisdiction only.\n4. E. & O.E.',
+  invoice_declaration: 'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.',
+  logo: '', signature: ''
+};
+
+function initTables() {
+  db.exec(`
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT, password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'staff', active INTEGER NOT NULL DEFAULT 1, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
@@ -103,52 +205,47 @@ CREATE TABLE IF NOT EXISTS purchase_payments(
   status TEXT NOT NULL DEFAULT 'active', created_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 `);
 
-const DEFAULT_SETTINGS = {
-  company_name: 'MAA KRUPA CREATION', gstin: '24EPIPK0299J2ZJ', pan: 'EPIPK0299J',
-  address: 'Surat, Gujarat, India', city: 'Surat', state: 'Gujarat', state_code: '24', pin: '',
-  phone: '', email: '', tagline: 'Textile Manufacturer & Exporter',
-  invoice_address: '', invoice_phone: '', invoice_email: '',
-  challan_address: '', challan_phone: '', challan_email: '',
-  receipt_address: '', receipt_phone: '', receipt_email: '',
-  bank_name: '', bank_account: '', bank_ifsc: '', bank_branch: '', bank_holder: '',
-  invoice_prefix: 'MK', challan_prefix: 'MC', receipt_prefix: 'RC', credit_note_prefix: 'CN', debit_note_prefix: 'DN',
-  fy_start_month: '4', default_terms_days: '30',
-  gst_rates: '0,0.25,3,5,12,18,28', default_gst: '5',
-  units: 'Meters,Pieces,Kg,Taka,Set,Nos,Bags',
-  invoice_accent: '#0B1F4B', challan_accent: '#0B1F4B', show_bank_on_invoice: '1',
-  invoice_title: 'TAX INVOICE', challan_title: 'MILL SEND CHALLAN', challan_columns: '3',
-  invoice_copies: 'Original for Recipient,Duplicate for Supplier,Triplicate for Transporter',
-  invoice_terms: '1. Goods once sold will not be taken back or exchanged.\n2. Interest @18% p.a. will be charged on overdue payments.\n3. Subject to Surat jurisdiction only.\n4. E. & O.E.',
-  invoice_declaration: 'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.',
-  logo: '', signature: ''
-};
+  for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
+    db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)').run(k, v);
+  }
+
+  if (db.prepare('SELECT COUNT(*) c FROM users').get().c === 0) {
+    db.prepare('INSERT INTO users(username,name,password_hash,role) VALUES(?,?,?,?)')
+      .run('admin', 'Administrator', hashPassword('admin123'), 'admin');
+  }
+}
+
+if (rawDb) {
+  initTables();
+}
+
 const getSettings = () => {
   const out = { ...DEFAULT_SETTINGS };
   for (const r of db.prepare('SELECT key,value FROM settings').all()) out[r.key] = r.value;
   return out;
 };
-const insSetting = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)');
-for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insSetting.run(k, v);
-
-// First-run admin
-if (db.prepare('SELECT COUNT(*) c FROM users').get().c === 0) {
-  db.prepare('INSERT INTO users(username,name,password_hash,role) VALUES(?,?,?,?)')
-    .run('admin', 'Administrator', hashPassword('admin123'), 'admin');
-  console.log('Created default login  ->  username: admin   password: admin123  (change it after first login)');
-}
 
 function tx(fn) {
-  db.exec('BEGIN IMMEDIATE');
-  try { const r = fn(); db.exec('COMMIT'); return r; }
-  catch (e) { try { db.exec('ROLLBACK'); } catch (_) {} throw e; }
+  if (rawDb) rawDb.exec('BEGIN IMMEDIATE');
+  try {
+    const r = fn();
+    if (rawDb) rawDb.exec('COMMIT');
+    else saveSqlJs();
+    return r;
+  } catch (e) {
+    if (rawDb) try { rawDb.exec('ROLLBACK'); } catch (_) {}
+    throw e;
+  }
 }
+
 function audit(user, action, entity, entityId, detail) {
   db.prepare('INSERT INTO audit_log(user,action,entity,entity_id,detail) VALUES(?,?,?,?,?)')
     .run(user || 'system', action, entity, entityId ?? null, typeof detail === 'string' ? detail : JSON.stringify(detail ?? {}));
 }
+
 const nn = v => (v === undefined || v === '' ? null : v);
 const q = (sql, ...p) => db.prepare(sql).all(...p.map(nn));
 const q1 = (sql, ...p) => db.prepare(sql).get(...p.map(nn));
 const run = (sql, ...p) => db.prepare(sql).run(...p.map(nn));
 
-module.exports = { db, DB_PATH, DATA_DIR, getSettings, DEFAULT_SETTINGS, tx, audit, q, q1, run, nn };
+module.exports = { db, DB_PATH, DATA_DIR, getSettings, DEFAULT_SETTINGS, tx, audit, q, q1, run, nn, ensureDb };

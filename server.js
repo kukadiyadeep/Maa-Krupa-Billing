@@ -734,11 +734,14 @@ try { C.autoAllocate(); } catch (e) {}
 module.exports = app;
 
 if (!process.env.VERCEL) {
-  app.listen(PORT, '0.0.0.0', () => {
-    const ips = Object.values(os.networkInterfaces()).flat().filter(i => i.family === 'IPv4' && !i.internal).map(i => i.address);
-    console.log('\n  MAA KRUPA CREATION - Billing Software is running');
-    console.log(`  Open on this computer :  http://localhost:${PORT}`);
-    ips.forEach(ip => console.log(`  Open from phone/tablet:  http://${ip}:${PORT}   (same Wi-Fi)`));
-    console.log('  Keep this window open while using the software.\n');
+  const { ensureDb } = require('./db');
+  ensureDb().then(() => {
+    app.listen(PORT, '0.0.0.0', () => {
+      const ips = Object.values(os.networkInterfaces()).flat().filter(i => i.family === 'IPv4' && !i.internal).map(i => i.address);
+      console.log('\n  MAA KRUPA CREATION - Billing Software is running');
+      console.log(`  Open on this computer :  http://localhost:${PORT}`);
+      ips.forEach(ip => console.log(`  Open from phone/tablet:  http://${ip}:${PORT}   (same Wi-Fi)`));
+      console.log('  Keep this window open while using the software.\n');
+    });
   });
 }
