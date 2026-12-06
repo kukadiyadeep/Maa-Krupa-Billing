@@ -695,9 +695,9 @@ app.get('/api/reports/:key', wrap(async (req, res) => {
 }));
 
 // ----------------------------------------------------------------- backup
-const BK_DIR = path.join(__dirname, 'backups');
+const BK_DIR = process.env.VERCEL ? '/tmp/backups' : path.join(__dirname, 'backups');
 function makeBackup(tag = '') {
-  fs.mkdirSync(BK_DIR, { recursive: true });
+  try { fs.mkdirSync(BK_DIR, { recursive: true }); } catch (e) {}
   const t = new Date(); const stamp = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}_${String(t.getHours()).padStart(2, '0')}${String(t.getMinutes()).padStart(2, '0')}${String(t.getSeconds()).padStart(2, '0')}`;
   const file = path.join(BK_DIR, `billing-${stamp}${tag}.db`);
   db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
@@ -705,7 +705,7 @@ function makeBackup(tag = '') {
   while (all.length > 30) fs.unlinkSync(path.join(BK_DIR, all.shift()));
   return file;
 }
-app.get('/api/backups', need('admin'), (req, res) => { fs.mkdirSync(BK_DIR, { recursive: true }); res.json(fs.readdirSync(BK_DIR).filter(f => f.endsWith('.db')).sort().reverse().map(f => ({ name: f, size: fs.statSync(path.join(BK_DIR, f)).size }))); });
+app.get('/api/backups', need('admin'), (req, res) => { try { fs.mkdirSync(BK_DIR, { recursive: true }); } catch (e) {} res.json((fs.existsSync(BK_DIR) ? fs.readdirSync(BK_DIR) : []).filter(f => f.endsWith('.db')).sort().reverse().map(f => ({ name: f, size: fs.statSync(path.join(BK_DIR, f)).size }))); });
 app.post('/api/backups', need('admin'), wrap((req, res) => { const f = makeBackup('-manual'); audit(req.user.username, 'backup', 'database', null, { file: path.basename(f) }); res.json({ file: path.basename(f) }); }));
 app.get('/api/backups/download', need('admin'), wrap((req, res) => {
   const f = makeBackup('-download'); res.download(f, 'MaaKrupa-backup-' + todayStr() + '.db', () => { try { fs.unlinkSync(f); } catch (e) {} });
@@ -727,15 +727,19 @@ app.use((err, req, res, next) => {
 });
 
 // daily auto backup
-try { const today = todayStr(); if (!fs.existsSync(BK_DIR) || !fs.readdirSync(BK_DIR).some(f => f.startsWith('billing-' + today))) makeBackup('-auto'); } catch (e) { console.error('Auto-backup failed:', e.message); }
+try { const today = todayStr(); if (!fs.existsSync(BK_DIR) || !fs.readdirSync(BK_DIR).some(f => f.startsWith('billing-' + today))) makeBackup('-auto'); } catch (e) {}
 setInterval(() => { try { makeBackup('-auto'); } catch (e) {} }, 24 * 3600 * 1000).unref();
 
-try { C.autoAllocate(); } catch (e) { console.error('Auto-allocate failed:', e.message); }
+try { C.autoAllocate(); } catch (e) {}
 
-app.listen(PORT, '0.0.0.0', () => {
-  const ips = Object.values(os.networkInterfaces()).flat().filter(i => i.family === 'IPv4' && !i.internal).map(i => i.address);
-  console.log('\n  MAA KRUPA CREATION - Billing Software is running');
-  console.log(`  Open on this computer :  http://localhost:${PORT}`);
-  ips.forEach(ip => console.log(`  Open from phone/tablet:  http://${ip}:${PORT}   (same Wi-Fi)`));
-  console.log('  Keep this window open while using the software.\n');
-});
+module.exports = app;
+
+if (!process.env.VERCEL) {
+  app.listen(PORT, '0.0.0.0', () => {
+    const ips = Object.values(os.networkInterfaces()).flat().filter(i => i.family === 'IPv4' && !i.internal).map(i => i.address);
+    console.log('\n  MAA KRUPA CREATION - Billing Software is running');
+    console.log(`  Open on this computer :  http://localhost:${PORT}`);
+    ips.forEach(ip => console.log(`  Open from phone/tablet:  http://${ip}:${PORT}   (same Wi-Fi)`));
+    console.log('  Keep this window open while using the software.\n');
+  });
+}

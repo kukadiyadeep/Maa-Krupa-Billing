@@ -3,11 +3,14 @@ const path = require('path');
 const fs = require('fs');
 const { hashPassword } = require('./util');
 
-const DATA_DIR = path.join(__dirname, 'data');
-fs.mkdirSync(DATA_DIR, { recursive: true });
+const isVercel = !!process.env.VERCEL;
+const DATA_DIR = isVercel ? '/tmp/data' : path.join(__dirname, 'data');
+try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) {}
 const DB_PATH = path.join(DATA_DIR, 'billing.db');
 const db = new DatabaseSync(DB_PATH);
-db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+try {
+  db.exec(isVercel ? 'PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;' : 'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+} catch (e) {}
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS users(
