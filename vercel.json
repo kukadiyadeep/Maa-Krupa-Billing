@@ -2,7 +2,7 @@
   "version": 2,
   "functions": {
     "api/index.js": {
-      "includeFiles": "public/**,fonts/**,node_modules/sql.js/dist/**"
+      "includeFiles": "public/**,fonts/**,node_modules/sql.js/dist/**,node_modules/pdfkit/**,node_modules/exceljs/**"
     }
   },
   "rewrites": [

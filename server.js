@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const ExcelJS = require('exceljs');
-const { db, DB_PATH, DATA_DIR, getSettings, DEFAULT_SETTINGS, tx, audit, q, q1, run } = require('./db');
+const { db, DB_PATH, DATA_DIR, getSettings, DEFAULT_SETTINGS, tx, audit, q, q1, run, ensureDb } = require('./db');
 const U = require('./util');
 const C = require('./calc');
 const PDF = require('./pdf');
@@ -15,6 +15,16 @@ const PORT = parseInt(process.env.PORT) || 3000;
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '6mb' }));
+
+app.use(async (req, res, next) => {
+  try {
+    await ensureDb();
+    next();
+  } catch (err) {
+    console.error('Database Initialization Error:', err);
+    res.status(500).json({ error: 'Database Initialization Error: ' + err.message });
+  }
+});
 
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 const bad = (m, extra) => new HttpError(400, m, extra);
