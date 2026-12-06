@@ -1,4 +1,9 @@
-const { DatabaseSync } = require('node:sqlite');
+let DatabaseSync;
+try {
+  DatabaseSync = require('node:sqlite').DatabaseSync;
+} catch (err) {
+  throw new Error('node:sqlite requires Node.js v22.5.0+. Set "engines": { "node": "22.x" } in package.json and ensure Node.js 22 is selected in Vercel settings.');
+}
 const path = require('path');
 const fs = require('fs');
 const { hashPassword } = require('./util');
